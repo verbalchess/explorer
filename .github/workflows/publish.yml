@@ -1,0 +1,98 @@
+# Publishes the opening explorer's built-in set to https://verbalchess.github.io/explorer/
+# (GitHub Pages, "GitHub Actions" source), from the zip attached to a Release.
+#
+# The files are built on the ChessVis development server, where the data is
+# (cli_build_explorer.php in the server repo), so GitHub can't rebuild them:
+# each version is a Release with explorer-builtin.zip attached. Publishing a
+# release runs this; "Run workflow" on the Actions tab publishes the latest
+# release again, or the one whose tag you give.
+name: Publish the explorer files
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (empty: the latest)"
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the release's zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern 'explorer-builtin.zip'
+          ls -l explorer-builtin.zip
+
+      - name: Unpack it
+        run: |
+          mkdir site
+          unzip -q explorer-builtin.zip -d site
+          rm explorer-builtin.zip
+          # a zip made of the folder rather than from inside it has one folder on top
+          if [ ! -f site/index.json ] && [ -f site/builtin/index.json ]; then
+            mv site/builtin/* site/ && rmdir site/builtin
+          fi
+          if [ ! -f site/index.json ] || [ ! -d site/shards ]; then
+            echo "::error::The zip has no index.json and shards/ at its top. Make it from inside the built-in folder: cd builtin && zip -qr ../explorer-builtin.zip ."
+            exit 1
+          fi
+          touch site/.nojekyll
+          cp README.md site/README.md
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>Verbal Chess opening explorer</title>'
+            echo '<p>Opening explorer files for <a href="https://verbalchess.github.io/">Verbal Chess</a>, from'
+            echo 'Lichess rapid games (<a href="https://database.lichess.org/">Lichess database</a>, CC0) as'
+            echo 'analysed for ChessVis. See <a href="index.json">index.json</a> and the'
+            echo '<a href="https://github.com/verbalchess/explorer">README</a>.</p>'
+          } > site/index.html
+
+      - name: Report the size, and stop if it is too big for GitHub Pages
+        run: |
+          bytes=$(du -sb site | cut -f1)
+          files=$(find site -type f | wc -l)
+          mb=$((bytes / 1000000))
+          {
+            echo "## Explorer files"
+            echo
+            echo "- Size: **${mb} MB** in ${files} files (GitHub Pages allows 1,000 MB)"
+            echo
+            echo '```'
+            python3 -c "import json; i = json.load(open('site/index.json')); print('\n'.join(f'{k}: {i[k]}' for k in ['v', 'set', 'built', 'min_games', 'positions', 'moves', 'rows', 'games', 'source_games', 'sample'] if k in i))"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$bytes" -gt 980000000 ]; then
+            echo "::error::The files are ${mb} MB, too close to GitHub Pages' 1 GB limit. Build the built-in set with a smaller --builtin-mb."
+            exit 1
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
