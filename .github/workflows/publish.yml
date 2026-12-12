@@ -4,7 +4,8 @@
 # The files are built on the ChessVis development server, where the data is
 # (cli_build_explorer.php in the server repo), so GitHub can't rebuild them:
 # each version is a Release with explorer-builtin.zip attached. Publishing a
-# release runs this; "Run workflow" on the Actions tab publishes the latest
+# release starts this on main (Pages only accepts publishing from main, not
+# from a release's tag); "Run workflow" on the Actions tab publishes the latest
 # release again, or the one whose tag you give.
 name: Publish the explorer files
 
@@ -21,13 +22,26 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
+  # a published release runs on its tag, which Pages refuses: start this
+  # workflow again on main, for that release
+  start-on-main:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+
   build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -36,7 +50,7 @@ jobs:
       - name: Download the release's zip
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ inputs.tag }}
         run: |
           gh release download $TAG --repo "$GITHUB_REPOSITORY" --pattern 'explorer-builtin.zip'
           ls -l explorer-builtin.zip

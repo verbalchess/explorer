@@ -75,6 +75,7 @@ development server, where the data is, so GitHub can't rebuild them.
    then `cd data/explorer/builtin && zip -qr ../explorer-builtin.zip .`
 2. Here: **Releases → Draft a new release**, a tag such as `2026-12`, a title
    such as "198M games, December 2026", and attach `explorer-builtin.zip`.
-3. Publishing the release runs the *Publish the explorer files* workflow,
-   which unpacks the zip and publishes it to Pages. (*Run workflow* on the
-   Actions tab publishes the latest release again.)
+3. Publishing the release starts the *Publish the explorer files* workflow
+   on `main`, which unpacks the zip and publishes it to Pages (two runs show:
+   one starts the other). *Run workflow* on the Actions tab publishes the
+   latest release again.
